@@ -1,0 +1,63 @@
+name: Build unsigned iPhone test package
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-iphone:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: ishayiatiya-dev/feasar-preflight-build
+          ref: 806a67a3ba4c9a4491ba43e09ecb9d4c23bbd7f8
+          ssh-key: ${{ secrets.FEASAR_SOURCE_READONLY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22.24.0
+          package-manager-cache: false
+      - name: Verify source and select Apple tools
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          npm ci --no-audit --no-fund >"$RUNNER_TEMP/feasar-npm.log" 2>&1 || { echo 'Dependency installation failed.'; exit 1; }
+          npm test >"$RUNNER_TEMP/feasar-tests.log" 2>&1 || { echo 'Unit tests failed.'; exit 1; }
+          npx expo prebuild --platform ios --no-install >"$RUNNER_TEMP/feasar-prebuild.log" 2>&1 || { echo 'Native project generation failed.'; exit 1; }
+      - name: Build for Apple iPhone device
+        run: |
+          set -euo pipefail
+          pod install --project-directory=ios >"$RUNNER_TEMP/feasar-pods.log" 2>&1 || { echo 'CocoaPods installation failed.'; exit 1; }
+          set -o pipefail
+          xcodebuild -workspace ios/FeasarPreflight.xcworkspace -scheme FeasarPreflight -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/feasar-dd" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO ONLY_ACTIVE_ARCH=NO COMPILER_INDEX_STORE_ENABLE=NO build -quiet >"$RUNNER_TEMP/feasar-xcode.log" 2>&1 || { echo 'Xcode device build failed.'; exit 1; }
+      - name: Verify and package the single test app
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/feasar-dd/Build/Products/Release-iphoneos/FeasarPreflight.app"
+          test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = ishayi.feasarplus.preflight
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" = 'Feasar Preflight'
+          test ! -e "$app/embedded.mobileprovision"
+          test ! -d "$app/_CodeSignature"
+          test ! -d "$app/PlugIns"
+          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          xcrun lipo -verify_arch arm64 "$app/$name"
+          test -f "$app/main.jsbundle"
+          mkdir -p "$RUNNER_TEMP/feasar-package/Payload" out
+          ditto "$app" "$RUNNER_TEMP/feasar-package/Payload/FeasarPreflight.app"
+          ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/feasar-package/Payload" out/Feasar-Preflight-0.1.0-unsigned.ipa
+          unzip -tq out/Feasar-Preflight-0.1.0-unsigned.ipa
+          shasum -a 256 out/Feasar-Preflight-0.1.0-unsigned.ipa | tee out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: feasar-preflight-unsigned-ipa
+          path: out/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
