@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   build-iphone:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       CI: '1'
@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           repository: ishayiatiya-dev/feasar-preflight-build
-          ref: 806a67a3ba4c9a4491ba43e09ecb9d4c23bbd7f8
+          ref: e040d2ea4a6edf42076c9ac0cc52a46868d72611
           ssh-key: ${{ secrets.FEASAR_SOURCE_READONLY_KEY }}
           persist-credentials: false
       - uses: actions/setup-node@v7.2.0
