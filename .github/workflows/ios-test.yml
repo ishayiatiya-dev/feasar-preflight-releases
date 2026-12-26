@@ -48,7 +48,7 @@ jobs:
           test ! -d "$app/_CodeSignature"
           test ! -d "$app/PlugIns"
           name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
-          xcrun lipo -verify_arch arm64 "$app/$name"
+          xcrun lipo "$app/$name" -verify_arch arm64
           test -f "$app/main.jsbundle"
           mkdir -p "$RUNNER_TEMP/feasar-package/Payload" out
           ditto "$app" "$RUNNER_TEMP/feasar-package/Payload/FeasarPreflight.app"
